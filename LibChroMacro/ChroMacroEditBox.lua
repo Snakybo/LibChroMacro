@@ -24,7 +24,7 @@ if LibStub == nil then
 	return
 end
 
-local TYPE, VERSION = "ChroMacroEditBox", 1
+local TYPE, VERSION = "ChroMacroEditBox", 2
 
 local AceGUI = LibStub("AceGUI-3.0", true)
 local LibChroMacro = LibStub("LibChroMacro", true)
@@ -59,17 +59,40 @@ function ChroMacroEditBox:OnAcquire()
 	self:SetLabelColor(NORMAL_FONT_COLOR)
 end
 
+--- @protected
+function ChroMacroEditBox:OnRelease()
+	if self.debounce ~= nil then
+		self.debounce:Cancel()
+		self.debounce = nil
+	end
+
+	self:MultiLineEditBoxOnRelease()
+end
+
 --- @param immediate boolean?
 function ChroMacroEditBox:Update(immediate)
+	-- Do not rewrite text while an IME composition (e.g. CJK input) is active; calling SetText
+	-- mid-composition commits the partial phonetic buffer and causes duplicated input.
+	if self.editBox:IsInIMECompositionMode() then
+		if self.debounce ~= nil then
+			self.debounce:Cancel()
+			self.debounce = nil
+		end
+
+		return
+	end
+
 	if immediate == false then
 		if self.debounce ~= nil then
 			self.debounce:Cancel()
 		end
 
-		self.debounce = C_Timer.NewTimer(DEBOUNCE_DURATION, function()
+		local function OnDebounce()
 			self.debounce = nil
 			self:Update(true)
-		end)
+		end
+
+		self.debounce = C_Timer.NewTimer(DEBOUNCE_DURATION, OnDebounce)
 		return
 	end
 
@@ -183,6 +206,15 @@ function ChroMacroEditBox.EditBox_OnTextChanged(frame, userInput)
 
 	local self = frame.obj
 
+	if frame:IsInIMECompositionMode() then
+		if self.debounce ~= nil then
+			self.debounce:Cancel()
+			self.debounce = nil
+		end
+
+		return
+	end
+
 	self:Fire("OnTextChanged", self:GetText())
 	self.button:Enable()
 	self:Update(false)
@@ -200,6 +232,8 @@ local function Constructor()
 
 	--- @private
 	widget.MultiLineEditBoxOnAcquire = widget.OnAcquire
+	--- @private
+	widget.MultiLineEditBoxOnRelease = widget.OnRelease
 
 	for method, func in pairs(ChroMacroEditBox) do
 		widget[method] = func
